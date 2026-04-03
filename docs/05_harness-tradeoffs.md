@@ -217,4 +217,4 @@ Both use markdown files for project/user memory, injected into system prompts. C
 - [Three Systems Deep Dive](03_harness-deep-dive.md)
 - [What's Similar vs Different](04_harness-comparison.md)
 - [Best of All Worlds Architecture](07_harness-best-of-all-worlds.md)
-- [Implementation Guide](10_harness-implementation-guide-legacy.md)
+- [Implementation Guide](11_harness-implementation-guide-legacy.md)

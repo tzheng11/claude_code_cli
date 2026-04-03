@@ -263,8 +263,8 @@ No LangChain. No LangGraph. No `ToolLoopAgent`. Just raw Vercel AI SDK functions
 ## See Also
 
 - [Decisions](06_harness-decisions.md) — Why build your own and what to use from where
-- [Patterns to Steal](08_harness-patterns-to-steal.md) — 8 patterns with complete TypeScript code
-- [Build Guide](09_harness-build-guide.md) — Phase-by-phase implementation with runnable code
+- [Patterns to Steal](09_harness-patterns-to-steal.md) — 8 patterns with complete TypeScript code
+- [Build Guide](10_harness-build-guide.md) — Phase-by-phase implementation with runnable code
 - [Three Systems Deep Dive](03_harness-deep-dive.md) — Source analysis of all three systems
 - [What's Better Where](05_harness-tradeoffs.md) — Tradeoff analysis per dimension
-- [Implementation Guide (legacy)](10_harness-implementation-guide-legacy.md) — Earlier version of the build guide
+- [Implementation Guide (legacy)](11_harness-implementation-guide-legacy.md) — Earlier version of the build guide

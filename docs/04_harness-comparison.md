@@ -193,4 +193,4 @@ If you use Vercel AI SDK as your starting point, you get D1 (partial), D2 (basic
 - [Three Systems Deep Dive](03_harness-deep-dive.md)
 - [What's Better Where and Why](05_harness-tradeoffs.md)
 - [Best of All Worlds Architecture](07_harness-best-of-all-worlds.md)
-- [Implementation Guide](10_harness-implementation-guide-legacy.md)
+- [Implementation Guide](11_harness-implementation-guide-legacy.md)
