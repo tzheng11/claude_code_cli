@@ -383,7 +383,7 @@ The ideal agent harness combines both.
 
 ## See Also
 
-- [Agent Lifecycle](agent-lifecycle.md) — How Claude Code's lifecycle works end-to-end
+- [Agent Lifecycle](01_agent-lifecycle.md) — How Claude Code's lifecycle works end-to-end
 - [Architecture](architecture.md) — High-level system overview
 - [Tools Reference](tools.md) — Complete tool catalog
 - [Subsystems Guide](subsystems.md) — Bridge, MCP, permissions, skills, plugins

@@ -96,7 +96,7 @@ Phase 1 is 30 minutes. The full harness is ~4 weeks if you build everything, but
 
 ## See Also
 
-- [Patterns to Steal](harness-patterns-to-steal.md) — Specific code patterns from each system
-- [Build Guide](harness-build-guide.md) — Step-by-step implementation with complete code
-- [Three Systems Deep Dive](harness-deep-dive.md) — Source-code analysis of all three
-- [What's Better Where](harness-tradeoffs.md) — Tradeoff analysis per dimension
+- [Patterns to Steal](08_harness-patterns-to-steal.md) — Specific code patterns from each system
+- [Build Guide](09_harness-build-guide.md) — Step-by-step implementation with complete code
+- [Three Systems Deep Dive](03_harness-deep-dive.md) — Source-code analysis of all three
+- [What's Better Where](05_harness-tradeoffs.md) — Tradeoff analysis per dimension

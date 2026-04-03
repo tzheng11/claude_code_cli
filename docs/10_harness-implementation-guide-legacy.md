@@ -650,7 +650,7 @@ class FilesystemBackend implements Backend {
 
 ## See Also
 
-- [Three Systems Deep Dive](harness-deep-dive.md)
-- [What's Similar vs Different](harness-comparison.md)
-- [What's Better Where and Why](harness-tradeoffs.md)
-- [Best of All Worlds Architecture](harness-best-of-all-worlds.md)
+- [Three Systems Deep Dive](03_harness-deep-dive.md)
+- [What's Similar vs Different](04_harness-comparison.md)
+- [What's Better Where and Why](05_harness-tradeoffs.md)
+- [Best of All Worlds Architecture](07_harness-best-of-all-worlds.md)

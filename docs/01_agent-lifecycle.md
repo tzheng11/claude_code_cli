@@ -376,6 +376,6 @@ Hooks execute at specific lifecycle points:
 ## See Also
 
 - [Architecture](architecture.md) — High-level system overview
-- [Agent Harness Best Practices](agent-harness-best-practices.md) — Patterns and comparison with deepagentsjs
+- [Agent Harness Best Practices](02_agent-harness-best-practices.md) — Patterns and comparison with deepagentsjs
 - [Tools Reference](tools.md) — Complete tool catalog
 - [Subsystems Guide](subsystems.md) — Bridge, MCP, permissions, skills, plugins

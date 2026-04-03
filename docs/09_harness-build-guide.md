@@ -204,7 +204,7 @@ for await (const state of result) {
 
 ## Phase 2: Differentiated Retry (Week 1)
 
-Wrap your model with retry middleware. See [Patterns to Steal: Pattern 1](harness-patterns-to-steal.md#pattern-1-differentiated-retry-from-claude-code) for the full implementation.
+Wrap your model with retry middleware. See [Patterns to Steal: Pattern 1](08_harness-patterns-to-steal.md#pattern-1-differentiated-retry-from-claude-code) for the full implementation.
 
 ### `src/harness/retry.ts`
 
@@ -338,7 +338,7 @@ And add `contextManager?: ContextManager` to `HarnessConfig`.
 
 ## Phase 4: Parallel Tool Execution (Week 3)
 
-This is the biggest performance win. See [Patterns to Steal: Pattern 5](harness-patterns-to-steal.md#pattern-5-parallel-tool-executor-with-sibling-abort-from-claude-code) for the full implementation.
+This is the biggest performance win. See [Patterns to Steal: Pattern 5](08_harness-patterns-to-steal.md#pattern-5-parallel-tool-executor-with-sibling-abort-from-claude-code) for the full implementation.
 
 To use this, you need to stop letting Vercel auto-execute tools. Instead:
 
@@ -377,7 +377,7 @@ if (result.toolCalls.length > 0) {
 
 ## Phase 5: Permission Gates (Week 3-4)
 
-See [Patterns to Steal: Pattern 8](harness-patterns-to-steal.md#pattern-8-permission-gate-with-llm-feedback-from-claude-code) for the full implementation.
+See [Patterns to Steal: Pattern 8](08_harness-patterns-to-steal.md#pattern-8-permission-gate-with-llm-feedback-from-claude-code) for the full implementation.
 
 Wire it in between tool call detection and execution:
 
@@ -403,7 +403,7 @@ if (result.toolCalls.length > 0) {
 
 ## Phase 6: Backend Abstraction (When You Write Tests)
 
-See [Patterns to Steal: Pattern 7](harness-patterns-to-steal.md#pattern-7-backend-abstraction-from-deepagentsjs) for `MemoryBackend` and `FilesystemBackend`.
+See [Patterns to Steal: Pattern 7](08_harness-patterns-to-steal.md#pattern-7-backend-abstraction-from-deepagentsjs) for `MemoryBackend` and `FilesystemBackend`.
 
 Inject the backend into your tools:
 
@@ -547,7 +547,7 @@ Total: ~2,000 LoC across all phases.
 
 ## See Also
 
-- [Decisions](harness-decisions.md) — Why build your own and what to use from where
-- [Patterns to Steal](harness-patterns-to-steal.md) — Specific patterns with full code
-- [Three Systems Deep Dive](harness-deep-dive.md) — Source analysis of all three systems
-- [What's Better Where](harness-tradeoffs.md) — Tradeoff analysis per dimension
+- [Decisions](06_harness-decisions.md) — Why build your own and what to use from where
+- [Patterns to Steal](08_harness-patterns-to-steal.md) — Specific patterns with full code
+- [Three Systems Deep Dive](03_harness-deep-dive.md) — Source analysis of all three systems
+- [What's Better Where](05_harness-tradeoffs.md) — Tradeoff analysis per dimension

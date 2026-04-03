@@ -513,6 +513,6 @@ function matchGlob(pattern: string, str: string): boolean {
 
 ## See Also
 
-- [Decisions](harness-decisions.md) — Why build your own and what to use from where
-- [Build Guide](harness-build-guide.md) — Step-by-step implementation
-- [Three Systems Deep Dive](harness-deep-dive.md) — Source analysis of Claude Code, deepagentsjs, Vercel AI SDK
+- [Decisions](06_harness-decisions.md) — Why build your own and what to use from where
+- [Build Guide](09_harness-build-guide.md) — Step-by-step implementation
+- [Three Systems Deep Dive](03_harness-deep-dive.md) — Source analysis of Claude Code, deepagentsjs, Vercel AI SDK
