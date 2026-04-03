@@ -431,6 +431,84 @@ const tools = createTools(new MemoryBackend())
 
 ---
 
+## Phase 7: Subagents (When You Need Delegation)
+
+Subagents are just `generateText` with `maxSteps > 1`. No classes needed.
+
+### `src/harness/subagent.ts`
+
+```typescript
+import { generateText, type CoreMessage, type ToolSet } from 'ai'
+
+interface SubagentConfig {
+  model: Parameters<typeof generateText>[0]['model']
+  system: string
+  tools: ToolSet
+  maxSteps?: number
+}
+
+// A subagent is a config object. That's it.
+export function defineSubagent(config: SubagentConfig): SubagentConfig {
+  return config
+}
+
+// Run a subagent. Returns the final text.
+export async function runSubagent(
+  task: string,
+  config: SubagentConfig,
+  opts?: { abortSignal?: AbortSignal },
+): Promise<{ text: string; usage: { promptTokens: number; completionTokens: number } }> {
+  const result = await generateText({
+    model: config.model,
+    system: config.system,
+    tools: config.tools,
+    messages: [{ role: 'user', content: task }],
+    maxSteps: config.maxSteps ?? 20,
+    abortSignal: opts?.abortSignal,
+  })
+  return {
+    text: result.text,
+    usage: result.usage,
+  }
+}
+```
+
+### Expose subagent as a tool in your main loop
+
+```typescript
+import { tool } from 'ai'
+import { z } from 'zod'
+import { defineSubagent, runSubagent } from './harness/subagent'
+
+const researchAgent = defineSubagent({
+  model: anthropic('claude-sonnet-4-5-20250929'),
+  system: 'You are a research agent. Summarize findings concisely.',
+  tools: { search: searchTool, readFile: readFileTool },
+  maxSteps: 15,
+})
+
+// Wrap as a tool the main agent can call
+const researchTool = tool({
+  description: 'Delegate a research task to a specialized agent',
+  parameters: z.object({ task: z.string().describe('What to research') }),
+  execute: async ({ task }, { abortSignal }) => {
+    const { text } = await runSubagent(task, researchAgent, { abortSignal })
+    return text  // main agent only sees the summary, not the 100K tokens of exploration
+  },
+})
+
+// Use in your main loop:
+for await (const state of runAgent('Research X and then do Y', {
+  model,
+  tools: { research: researchTool, bash: bashTool, writeFile: writeFileTool },
+  maxSteps: 50,
+})) { ... }
+```
+
+The subagent burns through its own context window independently. The main agent only sees the returned summary. This is the same pattern deepagentsjs and Claude Code use — context isolation via delegation.
+
+---
+
 ## File Structure (When Complete)
 
 ```
@@ -441,10 +519,11 @@ src/harness/
 ├── compaction.ts        # ContextManager (estimation, cutoffs, circuit breaker)
 ├── executor.ts          # Parallel tool executor with sibling abort
 ├── permissions.ts       # Permission rules + denial feedback
-└── backend.ts           # Backend protocol + MemoryBackend + FilesystemBackend
+├── backend.ts           # Backend protocol + MemoryBackend + FilesystemBackend
+└── subagent.ts          # defineSubagent + runSubagent (config + generateText)
 ```
 
-Total: ~1,800 LoC across all phases.
+Total: ~2,000 LoC across all phases.
 
 ---
 
@@ -452,16 +531,16 @@ Total: ~1,800 LoC across all phases.
 
 | Concern | How It's Handled |
 |---|---|
-| LLM calls | Vercel AI SDK (`generateText`/`streamText`) |
+| LLM calls | Vercel AI SDK `generateText`/`streamText` (raw, no wrappers) |
 | Model-agnostic | Any `@ai-sdk/*` provider |
 | Tool schemas | Zod via `tool()` |
 | The loop | Yours — full control between steps |
-| Retry | Differentiated by error type (model middleware) |
+| Retry | Differentiated by error type (model middleware via `wrapLanguageModel`) |
 | Context management | Self-calibrating compaction with safe cutoffs + circuit breaker |
 | Tool concurrency | Parallel safe tools, sequential unsafe, sibling abort |
 | Permissions | Rule-based gates, denial fed back to LLM |
 | Testing | In-memory backend, no filesystem needed |
-| Subagents | `ToolLoopAgent` (Vercel) for short-lived delegation |
+| Subagents | `generateText` with `maxSteps > 1` — config object, no classes |
 | Abort | `AbortSignal` (hierarchical when you add parallel tools) |
 
 ---

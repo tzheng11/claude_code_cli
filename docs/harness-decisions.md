@@ -8,9 +8,9 @@
 
 | Option | Verdict | Why |
 |---|---|---|
-| **Vercel AI SDK `ToolLoopAgent`** | Use for subagents only | It's a 50-line config holder that calls `generateText`. No hooks between steps, no parallel tools, no compaction. |
+| **Vercel AI SDK `ToolLoopAgent`** | Skip entirely | It's a 50-line config holder that calls `generateText`. A plain object + `generateText` does the same thing. Zero value. |
 | **deepagentsjs / LangGraph** | Steal patterns, don't adopt | Good architecture, but you inherit LangChain/LangGraph ecosystem + ~300 lines of generics just for type safety. |
-| **Build your own loop** | Yes | ~200 lines for phase 1. You own every decision. Vercel AI SDK handles the hard part (API client, streaming, schema validation). |
+| **Build your own loop on raw `generateText`** | Yes | ~200 lines for phase 1. You own every decision. Vercel AI SDK handles the hard part (API client, streaming, schema validation). |
 
 ## What You Use From Each
 
@@ -20,11 +20,13 @@
 |---|---|
 | `generateText()` with `maxSteps: 1` | One LLM call per loop iteration — you control what happens between steps |
 | `streamText()` with `maxSteps: 1` | Same but streaming |
+| `generateText()` with `maxSteps: 20` | For subagents — short-lived, let Vercel manage their loop |
 | `tool()` + Zod schemas | Tool definition + input validation |
 | `wrapLanguageModel()` | Model-level middleware for retry, caching, logging |
-| `ToolLoopAgent` | For subagents only (they're short-lived, don't need your harness) |
 | `abortSignal` | Cancellation primitive |
 | Provider packages (`@ai-sdk/anthropic`, etc.) | Model-agnostic LLM access |
+
+**Not used**: `ToolLoopAgent` — it's a class wrapper around `generateText` that adds nothing. A config object spread into `generateText` is simpler, more transparent, and equally reusable.
 
 ### From Claude Code (steal the patterns)
 

@@ -1,17 +1,18 @@
 # Best of All Worlds Architecture
 
-> The ideal agent harness, synthesized from Claude Code, deepagentsjs, and Vercel AI SDK.
+> The ideal agent harness — Claude Code's production patterns + deepagentsjs's architectural patterns, built on raw Vercel AI SDK `generateText`.
 
 ---
 
 ## Design Principles
 
-1. **Vercel AI SDK as the foundation** — use `generateText`/`streamText` for the LLM call, not a custom API client
-2. **Own the loop** — don't rely on Vercel's built-in `stopWhen` for the outer loop; wrap it for control
-3. **Two middleware layers** — agent-level (deepagentsjs-style) + model-level (Vercel-style)
+1. **Raw `generateText`/`streamText` only** — no `ToolLoopAgent`, no classes wrapping classes. Just function calls.
+2. **Own the loop** — call `generateText` with `maxSteps: 1` per iteration. You control what happens between steps.
+3. **Two middleware layers** — agent-level (deepagentsjs-style `beforeStep`/`afterStep`) + model-level (Vercel `wrapLanguageModel`)
 4. **Steal production patterns from Claude Code** — retry, abort, concurrency, circuit breakers
-5. **Steal architectural patterns from deepagentsjs** — backends, state, middleware, parity
-6. **Keep it small** — target ~3-5K LoC for the harness itself
+5. **Steal architectural patterns from deepagentsjs** — backends, state, middleware, parity, self-calibrating compaction
+6. **Subagents = `generateText` with `maxSteps > 1`** — a config object, not a class
+7. **Keep it small** — ~2,000 LoC for the complete harness
 
 ---
 
@@ -23,38 +24,35 @@
 └──────────────────────────┬──────────────────────────────┘
                            ▼
 ┌─────────────────────────────────────────────────────────┐
-│                    AgentHarness                           │
-│  ┌─────────────────────────────────────────────────┐    │
-│  │ Agent Middleware Pipeline (deepagentsjs-style)   │    │
-│  │  beforeRun → wrapStep → afterRun                │    │
-│  │  [context, memory, permissions, compaction, ...]  │    │
-│  └──────────────────────┬──────────────────────────┘    │
-│                         ▼                                │
-│  ┌─────────────────────────────────────────────────┐    │
-│  │ Outer Loop (you own this)                        │    │
-│  │  while (shouldContinue(state)) {                 │    │
-│  │    state = await runStep(state)                   │    │
-│  │  }                                                │    │
-│  └──────────────────────┬──────────────────────────┘    │
-│                         ▼                                │
-│  ┌─────────────────────────────────────────────────┐    │
-│  │ Step Execution                                    │    │
-│  │  1. Pre-step middleware (context mgmt, memory)    │    │
-│  │  2. Call LLM (via streamText + model middleware)  │    │
-│  │  3. Stream-and-execute tools (parallel executor)  │    │
-│  │  4. Post-step middleware (compaction check)        │    │
-│  │  5. Return updated state                          │    │
-│  └──────────────────────┬──────────────────────────┘    │
-│                         ▼                                │
-│  ┌─────────────────────────────────────────────────┐    │
-│  │ Model Middleware (Vercel wrapLanguageModel)       │    │
-│  │  [retry, logging, caching, prompt injection]      │    │
-│  └──────────────────────┬──────────────────────────┘    │
-│                         ▼                                │
-│  ┌─────────────────────────────────────────────────┐    │
-│  │ Vercel AI SDK (streamText / generateText)         │    │
-│  │  Any provider: Anthropic, OpenAI, Google, etc.    │    │
-│  └─────────────────────────────────────────────────┘    │
+│                    Your Agent Loop                        │
+│                                                          │
+│  while (shouldContinue(state)) {                         │
+│    state = beforeStep(state)          ← agent middleware │
+│    result = generateText({            ← Vercel AI SDK    │
+│      model,                             (maxSteps: 1)    │
+│      messages: state.messages,                           │
+│      tools,                                              │
+│    })                                                    │
+│    toolResults = parallelExecute(     ← Claude Code      │
+│      result.toolCalls,                  pattern           │
+│      permissions,                                        │
+│    )                                                     │
+│    state = afterStep(state, result)   ← agent middleware │
+│  }                                                       │
+│                                                          │
+│  Subagent calls:                                         │
+│    generateText({ ...subConfig, maxSteps: 20 })          │
+│    (just a function call, no wrapper)                    │
+└──────────────────────────┬──────────────────────────────┘
+                           ▼
+┌─────────────────────────────────────────────────────────┐
+│  Model Middleware (Vercel wrapLanguageModel)              │
+│  [differentiated retry, logging, caching]                │
+└──────────────────────────┬──────────────────────────────┘
+                           ▼
+┌─────────────────────────────────────────────────────────┐
+│  Vercel AI SDK: generateText / streamText                │
+│  Any provider: Anthropic, OpenAI, Google, etc.           │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -62,297 +60,211 @@
 
 ## Core Components
 
-### 1. AgentHarness (the outer loop)
+### 1. The Loop (yours)
 
 ```typescript
-interface AgentHarnessConfig {
-  model: LanguageModel
-  tools: Record<string, Tool>
-  middleware: AgentMiddleware[]
-  stopConditions: StopCondition[]
-  retryConfig: RetryConfig
-  abortSignal?: AbortSignal
-  backend: Backend
-  initialState?: Partial<AgentState>
-}
-
-// The harness owns the loop — Vercel AI SDK is used per-step only
-class AgentHarness {
-  async *run(input: string): AsyncGenerator<HarnessEvent> {
-    let state = this.initState(input)
-    state = await this.runMiddleware('beforeRun', state)
-
-    while (this.shouldContinue(state)) {
-      state = await this.runMiddleware('beforeStep', state)
-      const stepResult = await this.executeStep(state)
-      state = this.applyStepResult(state, stepResult)
-      state = await this.runMiddleware('afterStep', state)
-      yield { type: 'step', state, stepResult }
-    }
-
-    state = await this.runMiddleware('afterRun', state)
-    yield { type: 'done', state }
+async function* runAgent(input: string, config: HarnessConfig) {
+  let state: AgentState = {
+    messages: [{ role: 'user', content: input }],
+    usage: { promptTokens: 0, completionTokens: 0 },
+    stepCount: 0,
   }
+
+  while (shouldContinue(state, config)) {
+    // Agent middleware: compaction, memory, parity patching
+    state = await runBeforeStep(config.middleware, state)
+
+    // Vercel AI SDK does the LLM call (maxSteps: 1 = single call)
+    const result = await generateText({
+      model: config.model,
+      system: config.system,
+      messages: state.messages,
+      tools: config.tools,
+      maxSteps: 1,
+    })
+
+    // Your tool execution: parallel, permission-gated
+    // (or let Vercel auto-execute if you don't need parallel/permissions yet)
+    state = applyResult(state, result)
+
+    // Agent middleware: compaction check, telemetry
+    state = await runAfterStep(config.middleware, state)
+
+    yield state
+    if (!result.toolCalls.length) { state.exitReason = 'completed'; break }
+  }
+  yield state
 }
 ```
 
-**Why own the loop?** Vercel's built-in loop (`stopWhen`) doesn't give you middleware hooks between steps, doesn't support hierarchical abort, and doesn't let you run context management between iterations.
+**Why `maxSteps: 1`?** So you can run compaction, permissions, parity patching, and abort checks between every LLM call. Vercel's built-in loop doesn't expose these hook points.
 
-### 2. Agent State (deepagentsjs-inspired)
-
-```typescript
-interface AgentState {
-  messages: Message[]
-  files: Map<string, FileData>       // backend-managed
-  todos: TodoItem[]
-  usage: { inputTokens: number; outputTokens: number }
-  stepCount: number
-  exitReason?: ExitReason
-  compaction: CompactionState
-  metadata: Record<string, unknown>  // middleware can extend
-}
-
-type ExitReason =
-  | 'completed'          // LLM produced final response
-  | 'max_steps'          // step limit reached
-  | 'budget_exhausted'   // token/cost budget exceeded
-  | 'context_overflow'   // unrecoverable context overflow
-  | 'aborted'            // user cancelled
-  | 'error'              // unrecoverable error
-  | 'permission_denied'  // user denied critical permission
-```
-
-State updates via **typed update functions** (not raw mutation):
-
-```typescript
-function updateState(state: AgentState, update: Partial<AgentState>): AgentState {
-  return { ...state, ...update }
-}
-```
-
-### 3. Agent Middleware Pipeline (deepagentsjs-inspired)
+### 2. Agent Middleware (from deepagentsjs)
 
 ```typescript
 interface AgentMiddleware {
   name: string
   beforeRun?: (state: AgentState) => Promise<AgentState>
   beforeStep?: (state: AgentState) => Promise<AgentState>
-  wrapModelCall?: (state: AgentState, callModel: CallModelFn) => Promise<ModelResult>
-  afterStep?: (state: AgentState, result: StepResult) => Promise<AgentState>
+  afterStep?: (state: AgentState) => Promise<AgentState>
   afterRun?: (state: AgentState) => Promise<AgentState>
-  tools?: Record<string, Tool>  // middleware can contribute tools
 }
 ```
 
-**Middleware ordering** (deterministic):
-
+Deterministic ordering:
 ```
 1. MemoryMiddleware       — load AGENTS.md, inject into system prompt
-2. PermissionMiddleware   — pre-execution tool gates
-3. CompactionMiddleware   — context management before each step
-4. ParityMiddleware       — patch dangling tool calls
-5. ...custom middleware...
+2. CompactionMiddleware   — compact if approaching context limit
+3. ParityMiddleware       — patch dangling tool calls
+4. PermissionMiddleware   — pre-execution tool gates
+5. ...your custom middleware...
 ```
 
-### 4. Model Middleware (Vercel-native)
+### 3. Model Middleware (from Vercel)
 
 ```typescript
-const retryMiddleware = {
-  wrapGenerate: async ({ doGenerate, params }) => {
-    return differentiatedRetry(doGenerate, params)
-  },
-  wrapStream: async ({ doStream, params }) => {
-    return differentiatedRetry(() => doStream(), params)
-  },
-}
-
 const model = wrapLanguageModel({
   model: anthropic('claude-sonnet-4-5-20250929'),
-  middleware: [retryMiddleware, loggingMiddleware, cachingMiddleware],
+  middleware: [
+    retryMiddleware,    // differentiated: 429 vs 529 vs 401 (Claude Code pattern)
+    loggingMiddleware,
+    cachingMiddleware,
+  ],
 })
 ```
 
-### 5. Parallel Tool Executor (Claude Code-inspired)
+### 4. Parallel Tool Executor (from Claude Code)
 
 ```typescript
-interface ToolExecutorConfig {
-  tools: Record<string, Tool>
-  permissionCheck: (toolName: string, input: unknown) => Promise<PermissionResult>
-  parentAbort: AbortController
+// Per-tool concurrency declaration
+const tools = {
+  readFile:  { ...def, concurrencySafe: true },   // can run in parallel
+  glob:      { ...def, concurrencySafe: true },
+  grep:      { ...def, concurrencySafe: true },
+  bash:      { ...def, concurrencySafe: false },   // exclusive access
+  writeFile: { ...def, concurrencySafe: false },
 }
 
-class ParallelToolExecutor {
-  private batchAbort: AbortController  // child of parentAbort
-
-  async execute(toolCalls: ToolCall[]): Promise<ToolResult[]> {
-    const classified = toolCalls.map(tc => ({
-      ...tc,
-      concurrencySafe: this.tools[tc.name].concurrencySafe ?? false,
-    }))
-
-    // Execute concurrency-safe tools in parallel, non-safe sequentially
-    // Bash errors cancel siblings via batchAbort
-    // Results returned in original order
-  }
-}
+// Safe tools run in parallel. Unsafe run sequentially.
+// Bash errors cancel siblings via batchAbort controller.
+// Results returned in original order.
 ```
 
-### 6. Differentiated Retry (Claude Code-inspired)
+### 5. Context Manager (hybrid: deepagentsjs + Claude Code)
 
-```typescript
-interface RetryConfig {
-  maxRetries: number           // default: 10
-  baseDelayMs: number          // default: 500
-  maxOverloadRetries: number   // default: 3
-  foregroundOnly529: boolean   // default: true
-  authRefresh?: () => Promise<void>
-  modelFallback?: string
-}
+| Feature | Source |
+|---|---|
+| Self-calibrating token estimation | deepagentsjs — learns from overflow errors |
+| Safe cutoff points | deepagentsjs — never orphan AI/Tool pairs |
+| Large result auto-eviction | deepagentsjs — >20K tokens saved to backend |
+| Circuit breaker (max 3 failures) | Claude Code — stops runaway compaction |
+| Spiral guard (`hasAttemptedReactive`) | Claude Code — prevents infinite loops |
+| Summarization via `generateText` | Your code — uses the same Vercel SDK |
 
-async function differentiatedRetry<T>(
-  operation: () => Promise<T>,
-  config: RetryConfig,
-): Promise<T> {
-  for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
-    try {
-      return await operation()
-    } catch (error) {
-      if (isRateLimit(error))    → exponentialBackoff(attempt)
-      if (isOverload(error))     → if (overloadCount >= 3) throw
-      if (isAuthError(error))    → await config.authRefresh?.(); recreateClient()
-      if (isConnectionError(error)) → reconnect()
-      if (isUnrecoverable(error)) → throw
-    }
-  }
-}
-```
-
-### 7. Context Manager (hybrid)
-
-```typescript
-interface CompactionState {
-  tokenEstimationMultiplier: number  // deepagentsjs: self-calibrating
-  consecutiveFailures: number         // Claude Code: circuit breaker
-  hasAttemptedReactive: boolean       // Claude Code: spiral guard
-}
-
-class ContextManager {
-  // deepagentsjs: self-calibrating estimation
-  estimateTokens(messages: Message[]): number {
-    return rawEstimate(messages) * this.state.tokenEstimationMultiplier
-  }
-
-  // deepagentsjs: safe cutoff
-  findSafeCutoff(messages: Message[], targetIndex: number): number {
-    // Never split AI message from its tool results
-  }
-
-  // deepagentsjs: auto-evict large results
-  evictLargeResults(messages: Message[], threshold: number): Message[] {
-    // Save to backend, replace with truncated preview
-  }
-
-  // Claude Code: circuit breaker
-  shouldCompact(state: AgentState): boolean {
-    if (state.compaction.consecutiveFailures >= 3) return false
-    return this.estimateTokens(state.messages) > this.threshold
-  }
-
-  // Hybrid: summarize with safety
-  async compact(state: AgentState): Promise<AgentState> {
-    try {
-      const cutoff = this.findSafeCutoff(state.messages, ...)
-      const summary = await this.summarize(state.messages.slice(0, cutoff))
-      return { ...state, messages: [summary, ...state.messages.slice(cutoff)] }
-    } catch (error) {
-      if (isContextOverflow(error)) {
-        // deepagentsjs: recalibrate
-        this.state.tokenEstimationMultiplier *= (observedRatio * 1.1)
-        // Claude Code: track failure
-        this.state.consecutiveFailures++
-      }
-    }
-  }
-}
-```
-
-### 8. Backend Protocol (deepagentsjs-inspired)
+### 6. Backend Protocol (from deepagentsjs)
 
 ```typescript
 interface Backend {
-  read(path: string, options?: { offset?: number; limit?: number }): Promise<ReadResult>
-  write(path: string, content: string): Promise<WriteResult>
-  edit(path: string, oldStr: string, newStr: string): Promise<EditResult>
-  ls(path: string): Promise<ListResult>
-  glob(pattern: string): Promise<string[]>
-  grep(pattern: string, options?: GrepOptions): Promise<SearchResult>
-  execute?(command: string, options?: ExecOptions): Promise<ExecResult>
+  read(path: string): Promise<string>
+  write(path: string, content: string): Promise<void>
+  edit(path: string, old: string, replacement: string): Promise<void>
+  ls(path: string): Promise<string[]>
+  exists(path: string): Promise<boolean>
 }
 
-// In-memory for testing
-class StateBackend implements Backend { ... }
-
-// Real filesystem for production
-class FilesystemBackend implements Backend { ... }
-
-// Route by path prefix
-class CompositeBackend implements Backend { ... }
+class MemoryBackend implements Backend { ... }     // tests
+class FilesystemBackend implements Backend { ... }  // production
 ```
 
-### 9. Permission Gate (Claude Code-inspired)
+### 7. Permission Gate (from Claude Code)
+
+- Pre-execution check before every tool call
+- Wildcard rules: `{ tool: 'bash', pattern: 'git *', action: 'allow' }`
+- Denial fed back to LLM as a tool result message so it can adapt
+
+### 8. Subagents (just `generateText`)
 
 ```typescript
-interface PermissionConfig {
-  mode: 'prompt' | 'auto-approve' | 'deny-all'
-  rules: PermissionRule[]  // e.g. { tool: 'bash', pattern: 'git *', action: 'allow' }
-  onDenied: (tool: string, input: unknown) => ToolResult  // feed back to LLM
+// A subagent is a config object:
+const researchConfig = {
+  model: anthropic('claude-sonnet-4-5-20250929'),
+  system: 'You are a research agent. Summarize findings concisely.',
+  tools: { search, readFile },
+  maxSteps: 20,
 }
 
-// Pre-execution check
-async function checkPermission(
-  tool: string,
-  input: unknown,
-  config: PermissionConfig,
-): Promise<{ allowed: boolean; message?: string }> {
-  // Check rules first (fast path)
-  // Then prompt user if mode === 'prompt'
-  // Return denial message for LLM feedback
-}
+// Run it — just a function call:
+const { text } = await generateText({ ...researchConfig, prompt: task })
+
+// Expose as a tool in the main loop:
+const researchTool = tool({
+  description: 'Delegate research to a specialized agent',
+  parameters: z.object({ task: z.string() }),
+  execute: async ({ task }) => {
+    const { text } = await generateText({ ...researchConfig, prompt: task })
+    return text  // main agent sees summary only
+  },
+})
 ```
+
+No `ToolLoopAgent`. No classes. Just `generateText` with a config spread.
+
+---
+
+## What Comes From Where
+
+| Component | Pattern Source | Implementation |
+|---|---|---|
+| LLM call | Vercel AI SDK | `generateText({ maxSteps: 1 })` |
+| Model middleware (retry, cache) | Vercel AI SDK | `wrapLanguageModel()` |
+| Tool schemas | Vercel AI SDK | `tool()` + Zod |
+| Agent middleware pipeline | deepagentsjs | `beforeStep` / `afterStep` interface |
+| Backend abstraction | deepagentsjs | `MemoryBackend` / `FilesystemBackend` |
+| Self-calibrating compaction | deepagentsjs | Dynamic `multiplier` on overflow |
+| Safe cutoff points | deepagentsjs | `findSafeCutoff()` |
+| Tool parity patching | deepagentsjs | `patchMessageParity()` |
+| Differentiated retry | Claude Code | 429 vs 529 vs 401 vs ECONNRESET |
+| Parallel tool execution | Claude Code | `isConcurrencySafe` per tool |
+| Sibling abort hierarchy | Claude Code | `batchAbort` controller |
+| Circuit breaker on compaction | Claude Code | Max 3 consecutive failures |
+| Permission gates + denial feedback | Claude Code | Rules engine → denial as tool result |
+| Named exit reasons | Claude Code | Every loop exit is named and tracked |
+| Subagents | Both (same idea) | `generateText({ maxSteps: 20 })` |
 
 ---
 
 ## What You DON'T Build
 
-These are product concerns, not harness concerns:
+Product concerns — skip these:
 
-- Terminal UI (React/Ink) — that's Claude Code's product
-- 40+ tools — build what you need
-- IDE bridge — product concern
-- OAuth/JWT/MDM — product concern
-- Session persistence — optional, add later
-- Telemetry — optional, add later
-- Plugin marketplace — product concern
+- Terminal UI / React components
+- 40+ tools (build what you need)
+- IDE bridge / OAuth / MDM
+- Session persistence (add later)
+- Telemetry (add later)
+- Plugin marketplace
 
 ---
 
 ## Dependency Map
 
 ```
-Your Harness (~3-5K LoC)
-├── ai (Vercel AI SDK)           — generateText, streamText, tool, wrapLanguageModel
-├── @ai-sdk/anthropic            — (or any provider)
-├── zod                          — tool input schemas
-└── (no other framework dependencies)
+Your Harness (~2,000 LoC)
+├── ai                    — generateText, streamText, tool, wrapLanguageModel
+├── @ai-sdk/anthropic     — (or any provider)
+├── zod                   — tool input schemas
+└── nothing else
 ```
 
-No LangChain. No LangGraph. Just Vercel AI SDK + your harness code.
+No LangChain. No LangGraph. No `ToolLoopAgent`. Just raw Vercel AI SDK functions + your harness code.
 
 ---
 
 ## See Also
 
-- [Three Systems Deep Dive](harness-deep-dive.md)
-- [What's Similar vs Different](harness-comparison.md)
-- [What's Better Where and Why](harness-tradeoffs.md)
-- [Implementation Guide](harness-implementation-guide.md)
+- [Decisions](harness-decisions.md) — Why build your own and what to use from where
+- [Patterns to Steal](harness-patterns-to-steal.md) — 8 patterns with complete TypeScript code
+- [Build Guide](harness-build-guide.md) — Phase-by-phase implementation with runnable code
+- [Three Systems Deep Dive](harness-deep-dive.md) — Source analysis of all three systems
+- [What's Better Where](harness-tradeoffs.md) — Tradeoff analysis per dimension
+- [Implementation Guide (legacy)](harness-implementation-guide.md) — Earlier version of the build guide
